@@ -1,4 +1,5 @@
-from environnement import Robot, Environnement, creer_environnement
+from environnement import creer_environnement
+from astar_adapter import chercher_chemin
 from sma import coordonner_deplacements, mettre_a_jour_blocage
 from csp import resoudre_csp
 from logique import creer_faits, decider
@@ -125,20 +126,61 @@ def recuperer_decisions(env, faits):
         print(robot.nom, ":", regle)
 
     return decisions
-# Tester la simulation avec deux robots et des chemins prédéfinis
+
+def executer_tour_livraison(env, faits, materiaux_par_nom):
+    """Applique une action par robot et indique si le tour a fait progresser la mission."""
+    decisions = recuperer_decisions(env, faits)
+    intentions = {}
+    manutention = False
+
+    for robot in env.robots:
+        action, cible = decisions[robot.nom]
+        if action == "aller":
+            chemin = chercher_chemin(env, robot.position, cible)
+            if chemin:
+                intentions[robot.nom] = chemin[0]
+        elif action == "charger":
+            if env.charger(robot, materiaux_par_nom[cible]):
+                manutention = True
+        elif action == "decharger":
+            if env.decharger(robot):
+                manutention = True
+
+    # Le SMA arbitre toutes les intentions avant le premier déplacement.
+    deplacements = executer_deplacements(env, intentions)
+    return manutention or any(deplacements.values())
+
+
+def simuler_livraison(env, max_tours=50):
+    """Renvoie le résultat et le nombre de tours joués."""
+    if all(m.etat == "livre" for m in env.materiaux):
+        return "LIVRAISON_TERMINEE", 0
+
+    affectation, faits = initialiser_simulation(env)
+    if affectation is None:
+        return "CSP_INSOLUBLE", 0
+
+    materiaux_par_nom = {m.nom: m for m in env.materiaux}
+    compteur = 0
+    tours_joues = 0
+    for tours_joues in range(1, max_tours + 1):
+        print("\nTour", tours_joues)
+        progression = executer_tour_livraison(env, faits, materiaux_par_nom)
+        print("Positions :", recuperer_positions(env.robots))
+
+        if all(m.etat == "livre" for m in env.materiaux):
+            return "LIVRAISON_TERMINEE", tours_joues
+        compteur, blocage = mettre_a_jour_blocage(compteur, progression)
+        if blocage:
+            return "BLOCAGE", tours_joues
+
+        # Les règles du prochain tour liront les positions et les charges réelles.
+        faits = creer_faits(env.robots, env.materiaux, affectation)
+
+    return "LIMITE_TOURS", tours_joues
+
+
 if __name__ == "__main__":
-
-    r1 = Robot("R1", 10, (1, 1), (5, 4))
-    r2 = Robot("R2", 8, (1, 2), (5, 5))
-
-    terrain = Environnement(6, 6, [], [r1, r2], [])
-
-    chemins = {
-        "R1": [(1, 2), (1, 3)],
-        "R2": [(1, 3), (1, 4)]
-    }
-
-    resultat = simuler_chemins(terrain, chemins)
-
-    print("\nRésultat final :", resultat)
-
+    env = creer_environnement()
+    resultat, tours = simuler_livraison(env)
+    print("Résultat final :", resultat, "en", tours, "tours")

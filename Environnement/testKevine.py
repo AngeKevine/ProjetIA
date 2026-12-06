@@ -2,6 +2,7 @@
 
 
 if __name__ == "__main__":
+    from csp import charge_affectee, resoudre_csp
     from environnement import creer_environnement
 
     # Test 1 : poids nominaux, une solution est attendue
